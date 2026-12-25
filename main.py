@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from analyze import analyze_image
 
@@ -31,14 +31,14 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 
 class RegisterRequest(BaseModel):
-    name: str
-    email: str
-    password: str
+    name: str = Field(..., examples=["Arjun Nair"])
+    email: str = Field(..., examples=["operator@spotless.local"])
+    password: str = Field(..., examples=["••••••••"])
 
 
 class LoginRequest(BaseModel):
-    email: str
-    password: str
+    email: str = Field(..., examples=["operator@spotless.local"])
+    password: str = Field(..., examples=["••••••••"])
 
 
 def get_db_connection() -> sqlite3.Connection:
@@ -241,7 +241,28 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Smart Cleanliness Monitor API", lifespan=lifespan)
+OPENAPI_TAGS = [
+    {
+        "name": "Auth",
+        "description": "Operator registration, login, and session management.",
+    },
+    {
+        "name": "Reports",
+        "description": "AI waste detection, report retrieval, and record deletion.",
+    },
+    {
+        "name": "Verification",
+        "description": "3-state cleanup lifecycle transitions (OPEN → PENDING_VERIFY → RESOLVED).",
+    },
+]
+
+app = FastAPI(
+    title="SPOTLESS API",
+    description="AI-powered waste detection, hotspot mapping, and 3-state cleanup verification API (OPEN → PENDING_VERIFY → RESOLVED).",
+    version="1.0.0",
+    openapi_tags=OPENAPI_TAGS,
+    lifespan=lifespan,
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -254,7 +275,11 @@ app.add_middleware(
 app.mount("/outputs", StaticFiles(directory=str(OUTPUTS_DIR)), name="outputs")
 
 
-@app.post("/auth/register")
+@app.post(
+    "/auth/register",
+    tags=["Auth"],
+    summary="Register a new operator account",
+)
 def register_operator(payload: RegisterRequest) -> dict:
     name = payload.name.strip()
     email = payload.email.strip().lower()
@@ -304,7 +329,11 @@ def register_operator(payload: RegisterRequest) -> dict:
     }
 
 
-@app.post("/auth/login")
+@app.post(
+    "/auth/login",
+    tags=["Auth"],
+    summary="Authenticate operator and issue session token",
+)
 def login_operator(payload: LoginRequest) -> dict:
     email = payload.email.strip().lower()
     password = payload.password
@@ -330,7 +359,11 @@ def login_operator(payload: LoginRequest) -> dict:
     }
 
 
-@app.post("/auth/logout")
+@app.post(
+    "/auth/logout",
+    tags=["Auth"],
+    summary="Revoke current operator session token",
+)
 def logout_operator(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
 ) -> dict:
@@ -344,7 +377,11 @@ def logout_operator(
     return {"ok": True}
 
 
-@app.post("/analyze")
+@app.post(
+    "/analyze",
+    tags=["Reports"],
+    summary="Analyze an uploaded street photo and create a report",
+)
 async def analyze_upload(
     file: UploadFile = File(...),
     location: Optional[str] = Form(None),
@@ -403,7 +440,11 @@ async def analyze_upload(
     return report
 
 
-@app.get("/reports")
+@app.get(
+    "/reports",
+    tags=["Reports"],
+    summary="List all reports sorted by lowest cleanliness score",
+)
 def list_reports() -> list[dict]:
     with get_db_connection() as conn:
         auto_close_expired_pending(conn)
@@ -413,7 +454,11 @@ def list_reports() -> list[dict]:
     return [row_to_report(row) for row in rows]
 
 
-@app.patch("/reports/{report_id}/resolve")
+@app.patch(
+    "/reports/{report_id}/resolve",
+    tags=["Verification"],
+    summary="Submit cleanup after-photo for AI verification",
+)
 async def resolve_report(
     report_id: int,
     file: Optional[UploadFile] = File(None),
@@ -487,35 +532,11 @@ async def resolve_report(
     return row_to_report(updated)
 
 
-@app.delete("/reports/{report_id}")
-def delete_report(report_id: int) -> dict:
-    with get_db_connection() as conn:
-        row = conn.execute(
-            "SELECT id, image_url, after_image_url FROM reports WHERE id = ?",
-            (report_id,),
-        ).fetchone()
-        if row is None:
-            raise HTTPException(status_code=404, detail="Report not found.")
-
-        image_urls = [row["image_url"], row["after_image_url"]]
-        conn.execute("DELETE FROM reports WHERE id = ?", (report_id,))
-        conn.commit()
-
-    outputs_root = OUTPUTS_DIR.resolve()
-    for url in image_urls:
-        if not url:
-            continue
-        filename = Path(url).name
-        if not filename:
-            continue
-        candidate = (outputs_root / filename).resolve()
-        if candidate.parent == outputs_root and candidate.exists() and candidate.is_file():
-            candidate.unlink()
-
-    return {"deleted": report_id}
-
-
-@app.patch("/reports/{report_id}/confirm")
+@app.patch(
+    "/reports/{report_id}/confirm",
+    tags=["Verification"],
+    summary="Confirm cleanup and mark report resolved",
+)
 def confirm_report(report_id: int) -> dict:
     with get_db_connection() as conn:
         row = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
@@ -541,35 +562,11 @@ def confirm_report(report_id: int) -> dict:
     return row_to_report(updated)
 
 
-@app.delete("/reports/{report_id}")
-def delete_report(report_id: int) -> dict:
-    with get_db_connection() as conn:
-        row = conn.execute(
-            "SELECT id, image_url, after_image_url FROM reports WHERE id = ?",
-            (report_id,),
-        ).fetchone()
-        if row is None:
-            raise HTTPException(status_code=404, detail="Report not found.")
-
-        image_urls = [row["image_url"], row["after_image_url"]]
-        conn.execute("DELETE FROM reports WHERE id = ?", (report_id,))
-        conn.commit()
-
-    outputs_root = OUTPUTS_DIR.resolve()
-    for url in image_urls:
-        if not url:
-            continue
-        filename = Path(url).name
-        if not filename:
-            continue
-        candidate = (outputs_root / filename).resolve()
-        if candidate.parent == outputs_root and candidate.exists() and candidate.is_file():
-            candidate.unlink()
-
-    return {"deleted": report_id}
-
-
-@app.patch("/reports/{report_id}/reopen")
+@app.patch(
+    "/reports/{report_id}/reopen",
+    tags=["Verification"],
+    summary="Reopen a pending report for re-cleaning",
+)
 def reopen_report(report_id: int) -> dict:
     with get_db_connection() as conn:
         row = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
@@ -595,7 +592,11 @@ def reopen_report(report_id: int) -> dict:
     return row_to_report(updated)
 
 
-@app.delete("/reports/{report_id}")
+@app.delete(
+    "/reports/{report_id}",
+    tags=["Reports"],
+    summary="Delete a report and its stored images",
+)
 def delete_report(report_id: int) -> dict:
     with get_db_connection() as conn:
         row = conn.execute(
