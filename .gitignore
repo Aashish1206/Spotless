@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+env/
+.env
+
+# Node / Vite
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+!.env.example
+!frontend/.env.example
+
+# Local DB & runtime artifacts
+*.db
+*.sqlite
+*.sqlite3
+outputs/
+uploads/
+*.pt
+result_*.jpg
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
